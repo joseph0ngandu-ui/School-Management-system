@@ -52,6 +52,7 @@ interface QuizModalState {
   showFeedback: boolean;
   selectedValue: string;
   session: QuizSession | null;
+  startedAt: number | null;
 }
 
 type QuizAction =
@@ -66,10 +67,6 @@ type QuizAction =
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
-
-function generateId(): string {
-  return Math.random().toString(36).slice(2, 11);
-}
 
 function checkAnswer(question: Question, value: string): boolean {
   if (!question.correctAnswer) return false;
@@ -100,7 +97,7 @@ function quizReducer(
 ): QuizModalState {
   switch (action.type) {
     case "START":
-      return { ...state, uiState: "question" };
+      return { ...state, uiState: "question", startedAt: Date.now() };
 
     case "SELECT_ANSWER":
       return { ...state, selectedValue: action.value, showFeedback: false };
@@ -303,6 +300,7 @@ export function QuizModal({
     showFeedback: false,
     selectedValue: "",
     session: null,
+    startedAt: null,
   };
 
   const [state, dispatch] = useReducer(quizReducer, initialState);
@@ -317,11 +315,11 @@ export function QuizModal({
 
     const score = calculateScore(questions, state.answers);
     const session: QuizSession = {
-      id: generateId(),
+      id: crypto.randomUUID(),
       assignmentId: assignment.id,
       studentId,
       answers: state.answers,
-      startedAt: Date.now() - state.answers.length * 30_000,
+      startedAt: state.startedAt ?? Date.now(),
       completedAt: Date.now(),
       score,
     };

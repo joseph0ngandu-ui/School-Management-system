@@ -9,7 +9,24 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
+import { PrismaClient } from "@prisma/client";
 import type { OutboxItem } from "@/types";
+
+// ---------------------------------------------------------------------------
+// Singleton Prisma client
+// Reused across requests in the same server process to avoid connection pool
+// exhaustion when many outbox items arrive at once.
+// ---------------------------------------------------------------------------
+
+const globalForPrisma = globalThis as unknown as { prisma?: PrismaClient };
+
+const prisma: PrismaClient =
+  globalForPrisma.prisma ??
+  new PrismaClient({ log: process.env.NODE_ENV === "development" ? ["error"] : [] });
+
+if (process.env.NODE_ENV !== "production") {
+  globalForPrisma.prisma = prisma;
+}
 
 interface SyncError {
   tempId: string;
@@ -25,29 +42,17 @@ interface SyncResult {
   failed: SyncError[];
 }
 
-// In production this would use the Prisma client.
-// The handler is intentionally database-agnostic so it can be unit-tested
-// without a live DB connection.
 async function persistAction(action: OutboxItem): Promise<void> {
-  // Dynamically import Prisma so Next.js can tree-shake it in environments
-  // where it is not installed (e.g. edge previews).
-  const { PrismaClient } = await import("@prisma/client");
-  const prisma = new PrismaClient();
-
-  try {
-    await prisma.syncAction.create({
-      data: {
-        entity: action.entity,
-        entityId: action.entityId ?? null,
-        actionType: action.actionType,
-        payload: action.payload as import("@prisma/client").Prisma.InputJsonValue,
-        status: "SYNCED",
-        syncedAt: new Date(),
-      },
-    });
-  } finally {
-    await prisma.$disconnect();
-  }
+  await prisma.syncAction.create({
+    data: {
+      entity: action.entity,
+      entityId: action.entityId ?? null,
+      actionType: action.actionType,
+      payload: action.payload as import("@prisma/client").Prisma.InputJsonValue,
+      status: "SYNCED",
+      syncedAt: new Date(),
+    },
+  });
 }
 
 export async function POST(req: NextRequest): Promise<NextResponse<SyncResult>> {

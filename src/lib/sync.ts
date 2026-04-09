@@ -20,6 +20,17 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { OutboxItem, SyncActionType } from "@/types";
 
 // ---------------------------------------------------------------------------
+// Constants
+// ---------------------------------------------------------------------------
+
+/** Maximum number of sync attempts before an outbox item is considered dead. */
+const MAX_SYNC_ATTEMPTS = 5;
+
+/** Number of outbox items to upload in a single API request.
+ *  Kept small to stay within typical Zambian low-bandwidth constraints. */
+const SYNC_BATCH_SIZE = 20;
+
+// ---------------------------------------------------------------------------
 // Internal helpers
 // ---------------------------------------------------------------------------
 
@@ -77,17 +88,16 @@ export async function flushOutbox(): Promise<{
   failed: number;
 }> {
   const db = await getDb();
-  const pending = await db.outbox.where("attempts").below(5).toArray();
+  const pending = await db.outbox.where("attempts").below(MAX_SYNC_ATTEMPTS).toArray();
 
   if (pending.length === 0) return { synced: 0, failed: 0 };
 
   let synced = 0;
   let failed = 0;
 
-  // Process in batches of 20
-  const BATCH_SIZE = 20;
-  for (let i = 0; i < pending.length; i += BATCH_SIZE) {
-    const batch = pending.slice(i, i + BATCH_SIZE);
+  // Process in batches to limit payload size on low-bandwidth connections
+  for (let i = 0; i < pending.length; i += SYNC_BATCH_SIZE) {
+    const batch = pending.slice(i, i + SYNC_BATCH_SIZE);
     try {
       await uploadBatch(batch);
       // Remove successfully synced items

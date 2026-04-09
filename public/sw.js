@@ -36,6 +36,7 @@ routing.registerRoute(
 );
 
 // ---- Background Sync ----
+// Triggered by the Background Sync API when connectivity is restored.
 self.addEventListener("sync", (event) => {
   if (event.tag === "zedu-outbox-sync") {
     event.waitUntil(
@@ -46,17 +47,4 @@ self.addEventListener("sync", (event) => {
       })
     );
   }
-});
-
-// ---- Connectivity detection ----
-self.addEventListener("fetch", (event) => {
-  if (!navigator.onLine) return;
-  // When back online, trigger sync
-  event.waitUntil(
-    self.clients.matchAll().then((clients) => {
-      clients.forEach((client) =>
-        client.postMessage({ type: "BACKGROUND_SYNC" })
-      );
-    })
-  );
 });
