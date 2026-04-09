@@ -1,0 +1,312 @@
+// This is your Prisma schema file for the ZEDU School Management System.
+// Learn more about Prisma: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ---------------------------------------------------------------------------
+// Enumerations
+// ---------------------------------------------------------------------------
+
+enum Role {
+  ADMIN
+  TEACHER
+  STUDENT
+  PARENT
+  GOV
+}
+
+enum Gender {
+  MALE
+  FEMALE
+  OTHER
+}
+
+enum AttendanceStatus {
+  PRESENT
+  ABSENT
+  LATE
+  EXCUSED
+}
+
+enum PaymentStatus {
+  PENDING
+  VERIFIED
+  REJECTED
+}
+
+enum PaymentMethod {
+  CASH
+  MOBILE_MONEY
+  BANK_TRANSFER
+  CHEQUE
+}
+
+enum SyncActionType {
+  CREATE
+  UPDATE
+  DELETE
+}
+
+enum SyncActionStatus {
+  PENDING
+  SYNCED
+  FAILED
+}
+
+enum SubmissionStatus {
+  DRAFT
+  SUBMITTED
+  GRADED
+}
+
+enum MediaQuality {
+  LOW    // optimised for 2G/3G (low-bitrate)
+  MEDIUM
+  HIGH
+}
+
+enum QuestionType {
+  MCQ
+  TRUE_FALSE
+  SHORT_ANSWER
+}
+
+// ---------------------------------------------------------------------------
+// Core entities
+// ---------------------------------------------------------------------------
+
+model School {
+  id          String   @id @default(cuid())
+  name        String
+  code        String   @unique
+  address     String?
+  province    String?
+  district    String?
+  phoneNumber String?
+  email       String?
+  logoUrl     String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  users           User[]
+  classes         Class[]
+  paymentRecords  PaymentRecord[]
+}
+
+model User {
+  id          String   @id @default(cuid())
+  schoolId    String?
+  firstName   String
+  lastName    String
+  email       String?  @unique
+  phone       String?  @unique
+  passwordHash String?
+  role        Role
+  gender      Gender?
+  dateOfBirth DateTime?
+  avatarUrl   String?
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  school          School?         @relation(fields: [schoolId], references: [id])
+  enrollments     Enrollment[]
+  taughtLessons   Lesson[]        @relation("TeacherLessons")
+  submissions     Submission[]
+  attendanceRecords Attendance[]
+  paymentRecords  PaymentRecord[]
+  otpTokens       OtpToken[]
+  syncActions     SyncAction[]
+}
+
+model OtpToken {
+  id        String   @id @default(cuid())
+  userId    String
+  token     String
+  channel   String   // "sms" | "email"
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Class {
+  id        String   @id @default(cuid())
+  schoolId  String
+  name      String   // e.g. "Grade 10A"
+  grade     String   // e.g. "10"
+  stream    String?  // e.g. "Science"
+  teacherId String?
+  year      Int      @default(2025)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  school      School       @relation(fields: [schoolId], references: [id])
+  enrollments Enrollment[]
+  lessons     Lesson[]
+  attendance  Attendance[]
+}
+
+model Enrollment {
+  id         String   @id @default(cuid())
+  studentId  String
+  classId    String
+  enrolledAt DateTime @default(now())
+  isActive   Boolean  @default(true)
+
+  student User  @relation(fields: [studentId], references: [id])
+  class   Class @relation(fields: [classId], references: [id])
+
+  @@unique([studentId, classId])
+}
+
+model Lesson {
+  id          String   @id @default(cuid())
+  classId     String
+  teacherId   String
+  title       String
+  description String?
+  subject     String
+  scheduledAt DateTime
+  durationMin Int      @default(45)
+  isPublished Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  class       Class        @relation(fields: [classId], references: [id])
+  teacher     User         @relation("TeacherLessons", fields: [teacherId], references: [id])
+  assignments Assignment[]
+  attendance  Attendance[]
+  media       Media[]
+}
+
+model Media {
+  id        String       @id @default(cuid())
+  lessonId  String
+  title     String
+  url       String
+  mimeType  String
+  quality   MediaQuality @default(LOW) // default LOW for Zambian low-bandwidth environments
+  sizeBytes Int?
+  createdAt DateTime     @default(now())
+
+  lesson Lesson @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+}
+
+model Assignment {
+  id           String   @id @default(cuid())
+  lessonId     String
+  title        String
+  instructions String?
+  dueDate      DateTime
+  maxScore     Float    @default(100)
+  isPublished  Boolean  @default(false)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  lesson      Lesson       @relation(fields: [lessonId], references: [id])
+  submissions Submission[]
+  questions   Question[]
+}
+
+model Question {
+  id             String       @id @default(cuid())
+  assignmentId   String
+  type           QuestionType
+  text           String
+  hint           String?
+  feedback       String?
+  options        Json?        // Array of {label: string, value: string} for MCQ / True-False
+  correctAnswer  String?
+  marks          Float        @default(1)
+  orderIndex     Int          @default(0)
+  createdAt      DateTime     @default(now())
+
+  assignment Assignment @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+}
+
+model Submission {
+  id           String           @id @default(cuid())
+  assignmentId String
+  studentId    String
+  answers      Json             // Record<questionId, string>
+  score        Float?
+  feedback     String?
+  status       SubmissionStatus @default(DRAFT)
+  submittedAt  DateTime?
+  gradedAt     DateTime?
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
+
+  assignment Assignment @relation(fields: [assignmentId], references: [id])
+  student    User       @relation(fields: [studentId], references: [id])
+
+  @@unique([assignmentId, studentId])
+}
+
+model Attendance {
+  id        String           @id @default(cuid())
+  lessonId  String
+  classId   String
+  studentId String
+  status    AttendanceStatus @default(PRESENT)
+  note      String?
+  takenAt   DateTime         @default(now())
+  createdAt DateTime         @default(now())
+
+  lesson  Lesson @relation(fields: [lessonId], references: [id])
+  class   Class  @relation(fields: [classId], references: [id])
+  student User   @relation(fields: [studentId], references: [id])
+
+  @@unique([lessonId, studentId])
+}
+
+model PaymentRecord {
+  id           String        @id @default(cuid())
+  schoolId     String
+  studentId    String
+  amount       Float         // in ZMW (Zambian Kwacha)
+  term         String        // e.g. "Term 1 2025"
+  description  String?
+  method       PaymentMethod @default(CASH)
+  status       PaymentStatus @default(PENDING)
+  receiptImage String?       // Cloudinary / S3 URL for manual bursar verification
+  receiptRef   String?
+  paidAt       DateTime?
+  verifiedAt   DateTime?
+  verifiedBy   String?
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  school  School @relation(fields: [schoolId], references: [id])
+  student User   @relation(fields: [studentId], references: [id])
+}
+
+// ---------------------------------------------------------------------------
+// Offline sync
+// ---------------------------------------------------------------------------
+
+/// Tracks every offline mutation so they can be replayed when connectivity is restored.
+model SyncAction {
+  id          String           @id @default(cuid())
+  userId      String?
+  entity      String           // e.g. "Attendance", "Submission", "PaymentRecord"
+  entityId    String?          // The affected row ID (null for new creates)
+  actionType  SyncActionType
+  payload     Json             // Full mutation payload
+  status      SyncActionStatus @default(PENDING)
+  attempts    Int              @default(0)
+  lastError   String?
+  createdAt   DateTime         @default(now())
+  syncedAt    DateTime?
+
+  user User? @relation(fields: [userId], references: [id])
+}
